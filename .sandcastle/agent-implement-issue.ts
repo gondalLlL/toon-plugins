@@ -150,8 +150,9 @@ async function pushBranch(
     return fail(`[${label}] could not obtain a push credential: ${(err as Error).message}`);
   }
 
-  // Stage with rm -f + noclobber (push-token.ts): a pre-planted symlink or
-  // world-readable file at TOKEN_PATH must not receive the token (#84).
+  // Stage with rm -f + exclusive-create (push-token.ts): a pre-planted symlink or
+  // world-readable file at TOKEN_PATH must not receive the token (#84), and a
+  // FIFO replanted mid-staging must fail closed instead of hanging the push.
   const stage = await sandbox.exec(stagePushTokenCommand(), { stdin: token });
   if (stage.exitCode !== 0) {
     return fail(`[${label}] failed to stage the push credential (exit ${stage.exitCode}).`);
