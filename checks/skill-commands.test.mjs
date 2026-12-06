@@ -140,6 +140,31 @@ test('a references/ subdirectory and a non-Markdown file do not crash the check'
   assert.deepEqual(await checkRepo(root, runHelp), []);
 });
 
+test('a Markdown reference with an uppercase or .markdown extension is read, not skipped', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon --version`.'),
+    // Each names a command toon 0.3.0 lacks, so each must be reported, like notes.md is.
+    'plugins/toon-cli/skills/sending-with-toon-cli/references/NOTES.MD': '```\ntoon frobnicate\n```',
+    'plugins/toon-cli/skills/sending-with-toon-cli/references/guide.markdown': '```\ntoon frobnicate\n```',
+    'plugins/toon-cli/skills/sending-with-toon-cli/references/TIPS.MarkDown': '```\ntoon frobnicate\n```',
+  });
+  const { runHelp } = binaries('toon@0.3.0 --version');
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.equal(problems.length, 3);
+  for (const file of ['NOTES.MD', 'guide.markdown', 'TIPS.MarkDown']) {
+    assert.ok(
+      problems.some(
+        (problem) =>
+          problem.startsWith(`plugins/toon-cli/skills/sending-with-toon-cli/references/${file}: `) &&
+          problem.includes('`toon frobnicate` is not a command of toon 0.3.0'),
+      ),
+      `expected references/${file} to be reported`,
+    );
+  }
+});
+
 test('a toon-nostr skill naming any client command fails, whether or not the command exists', async () => {
   const root = repo({
     'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('`toon --version`'),

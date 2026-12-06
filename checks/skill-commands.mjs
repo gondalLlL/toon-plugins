@@ -462,7 +462,8 @@ function escapeRegExp(text) {
  * Every Markdown file of every skill in a plugin, relative to the repository root: each
  * `SKILL.md` and the references beside it. A skill added as a symlink to a directory is
  * followed, and only Markdown reference files are read, so a `references/assets/`
- * subdirectory or a binary asset cannot crash the check.
+ * subdirectory or a binary asset cannot crash the check. Markdown means `.md` or
+ * `.markdown`, in any case, so `NOTES.MD` is read like `notes.md`.
  *
  * @param {string} root
  * @param {string} plugin
@@ -477,7 +478,7 @@ function skillFiles(root, plugin) {
       const dir = join(skills, entry.name);
       const references = existsSync(join(root, dir, 'references'))
         ? readdirSync(join(root, dir, 'references'), { withFileTypes: true })
-            .filter((ref) => ref.name.endsWith('.md') && isFile(join(root, dir, 'references', ref.name)))
+            .filter((ref) => /\.(?:md|markdown)$/i.test(ref.name) && isFile(join(root, dir, 'references', ref.name)))
             .map((ref) => join(dir, 'references', ref.name))
         : [];
       return [join(dir, 'SKILL.md'), ...references].filter((path) => existsSync(join(root, path)));
