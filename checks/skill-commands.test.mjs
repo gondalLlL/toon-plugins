@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -98,6 +98,46 @@ test('a toon-cli skill naming a command the lowest toon_cli lacks fails', async 
   assert.match(problems[0], /operating-an-agent-node\/references\/peering\.md/);
   assert.match(problems[0], /`toon frobnicate` is not a command of toon 0\.3\.0/);
   assert.match(problems[0], /unrecognized subcommand/);
+});
+
+test('a symlinked skill naming an unknown command is reported, not skipped', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('`toon --version`'),
+  });
+  const real = mkdtempSync(join(tmpdir(), 'skill-commands-linked-'));
+  writeFileSync(join(real, 'SKILL.md'), sendingWithToonCli('Run `toon frobnicate`.'));
+  symlinkSync(real, join(root, 'plugins/toon-cli/skills/linked-skill'), 'dir');
+  const { runHelp } = binaries('toon@0.3.0 --version');
+
+  const problems = await checkRepo(root, runHelp);
+
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /linked-skill\/SKILL\.md/);
+  assert.match(problems[0], /`toon frobnicate` is not a command of toon 0\.3\.0/);
+});
+
+test('a dangling symlinked skill is skipped, not a crash', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon --version`.'),
+  });
+  symlinkSync(join(root, 'plugins/toon-cli/skills/nowhere'), join(root, 'plugins/toon-cli/skills/ghost'), 'dir');
+  const { runHelp } = binaries('toon@0.3.0 --version');
+
+  assert.deepEqual(await checkRepo(root, runHelp), []);
+});
+
+test('a references/ subdirectory and a non-Markdown file do not crash the check', async () => {
+  const root = repo({
+    'plugins/toon-cli/skills/sending-with-toon-cli/SKILL.md': sendingWithToonCli('Run `toon --version`.'),
+    'plugins/toon-cli/skills/sending-with-toon-cli/references/notes.md': '```\ntoon --version\n```',
+    // A binary asset naming an unknown command must not be scanned as text.
+    'plugins/toon-cli/skills/sending-with-toon-cli/references/logo.png': '```\ntoon frobnicate\n```',
+    // Nor is a Markdown file nested under a references/ subdirectory.
+    'plugins/toon-cli/skills/sending-with-toon-cli/references/assets/deep.md': '```\ntoon frobnicate\n```',
+  });
+  const { runHelp } = binaries('toon@0.3.0 --version');
+
+  assert.deepEqual(await checkRepo(root, runHelp), []);
 });
 
 test('a toon-nostr skill naming any client command fails, whether or not the command exists', async () => {
