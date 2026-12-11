@@ -12,9 +12,10 @@ you send anything.
 
 The protocol is the guide
 [Git over TOON](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md)
-(`docs/apps/git.md` in `toon-protocol/relay`). It has a complete JSON example of every event and
-request. This skill does not restate them: read the section each step links to, and copy its
-tags. Where this skill and the guide differ, the guide wins.
+(`docs/apps/git.md` in `toon-protocol/relay`). `references/events.md` has its JSON example of
+every event and request, so you can write each one without leaving the skill: copy its tags.
+The links below go to the same sections of the guide. Where this skill and the guide differ, the
+guide wins.
 
 ## How a repository is held
 
@@ -134,7 +135,7 @@ skill describes, in sections 2 and 3.
 ## 4. Issues, patches, pull requests, comments and status
 
 Each is one event, published to the relay the repository is on. Read the thread before you write
-to it. The guide has the tags of each
+to it. `references/events.md` has the tags of each, as does the guide
 ([4.](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md#4-issues-patches-pull-requests-comments-and-status)):
 
 | To | Kind | Note |

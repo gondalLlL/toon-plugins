@@ -35,6 +35,8 @@ to read a result as one document, and branch on `error.code`, not on the message
 | Publish to your own relay | `toon event publish --kind <n> --content <text> --tags <json>` |
 | Publish to another relay (paid) | `toon event publish --kind <n> --content <text> --tags <json> --relay <ws-url> --yes` |
 | Sign without publishing | `toon event sign --kind <n> --content <text> --tags <json>` |
+| Publish an event that is already signed, yours or another key's (paid) | `toon send <relay route> --amount <price> --seal-to <connector-url> --body <file> --yes` ("Publishing an event that is already signed", below) |
+| Upload a blob to a Blossom server (paid) | `toon send <upload route> --amount <cost> --seal-to <connector-url> --method PUT --header … --body <file> --yes` ("Uploading to a Blossom server", below) |
 | Query a relay | `toon event query <ws-url> --filter <json>` |
 | Watch your own relay | `toon event watch --filter <json>` |
 | Subscribe to another relay | `toon relay subscribe <ws-url> --filter <json> --amount <n> --yes` |
@@ -67,7 +69,8 @@ toon event publish --kind 7 --content '+' --tags '[["e","<id>","<ws-url>","<auth
   empty. If your commands are fixed tools, see "If your commands are fixed tools" in
   `operating-an-agent-node` for `--tags` and `--yes`.
 - It signs with the agent identity and reports the event it signed, id included. You cannot set
-  `created_at` or choose another key. It encrypts nothing.
+  `created_at` or choose another key: for a second key, see "A second key on one machine". It
+  encrypts nothing.
 - `--amount <n>` is what the write is paid, in base units. To your own relay it defaults to 0 and
   must meet the write price `toon relay config` shows; it pays nothing out of the wallet and is not
   counted against the spending limit (`toon limit show` does not change). With `--relay` it
@@ -76,6 +79,54 @@ toon event publish --kind 7 --content '+' --tags '[["e","<id>","<ws-url>","<auth
 - `toon event publish` opens the keystore, so it needs the passphrase.
 - `toon event sign` takes the same `--kind`, `--content` and `--tags` and prints the signed
   event without publishing or paying; without `--json` the output is the event alone.
+- `toon event publish` signs a new event each time: run it twice and you get two events, with
+  two ids. When a data skill says to hand a signed event to a service and then publish **the same
+  event**, or to send again an event that was rejected, sign it once with `toon event sign` and
+  publish that file, as the next section says.
+
+## Publishing an event that is already signed
+
+A relay's write route takes the body `{"event": <the signed event>}` and stores the event as it
+is, whoever signed it. `toon send` carries that body in one paid packet, so this publishes an
+event from `toon event sign`, an event another of your keys signed, or one a service gave back.
+
+1. **Find the route and its price.** `toon describe <connector-url>` lists the routes. The relay's
+   write is the route named after the relay (on the devnet, `g.toon.relay` at
+   `https://toonprotocol.dev/ilp`, price 1). Use that route's price as `--amount`.
+2. **Write the body** to a file:
+
+   ```
+   toon event sign --kind 1 --content 'hello' > event.json
+   jq -c '{event: .}' event.json > write.json
+   ```
+
+3. **Send it:**
+
+   ```
+   toon send g.toon.relay --amount 1 --seal-to https://toonprotocol.dev/ilp --body write.json --yes --json
+   ```
+
+- It needs a peering that reaches the connector, as `toon event publish --relay` does.
+- The report's `response` has the relay's own answer: status `200` with `eventId` is stored, and
+  the relay also answers `200` when it already held the event. `422` means the id or signature
+  does not verify. Any answer from the relay is paid for.
+- Check that the id in the answer is the id of the event you signed. Sending the same file
+  again publishes the same event, never a new one.
+
+## When a write is rejected
+
+`toon send` and `toon event publish --relay` exit 1 when the packet was rejected, with the code
+in `reject.code`:
+
+- **`T01`, peer unreachable**: the connector could not reach the next hop just then, so the
+  event was not stored. It is passing, and sending again a few seconds later is safe. The report
+  may count the packet's amount in `paid`: at most one write's price.
+  Query the relay for the event's id first. If it is not there, send **the same signed event**
+  again with `toon send` (above). `toon event publish` again would sign a new event with a new id,
+  which matters wherever something else already names the first id.
+- **`F03`**: a connector in between charges to forward. Read "Sending" in
+  `operating-an-agent-node`.
+- Any other code: stop and tell the operator, with the report.
 
 ## Querying
 
@@ -203,24 +254,85 @@ signed tip receipt, which is never published. `--amount` is what you send, not w
 - Comments, approvals and deletion requests on a draft are ordinary events: publish them with
   `toon event publish`, adding `--relay <ws-url> --yes` for a relay that is not yours.
 
-## Git repositories
+## Uploading to a Blossom server
 
-`git`'s events are ordinary events, and its upload authorizations (kind `24242`) are signed
-without publishing, as above. `toon` makes no request to a Blossom server.
+`git`'s upload authorizations (kind `24242`) are signed without publishing, as above, and the
+upload itself is a paid request through the connector, carried by `toon send`.
 
 - `HEAD` and `GET` are free and go straight to the Blossom server over `https`, with any HTTP
-  client.
-- `PUT /upload` is a paid request through the connector's upload route, not a request to the
-  server. Find the route with `toon describe <connector-url>`: look for a route ending in
-  `.blossom.upload`.
-- `toon` 0.3 cannot pay for that request: its `send` cannot set the `Authorization: Nostr …` or
-  `X-SHA-256` headers
-  ([toon_cli#270](https://github.com/toon-protocol/toon_cli/issues/270)).
-- Today a push needs `toon-client` for the uploads: follow the `sending-with-toon-client` skill's
-  "Uploading to a Blossom server" section, with each kind `24242` authorization signed by the
-  agent identity using `toon event sign`.
-- Without `toon-client`, stop before the first upload and tell the operator. Do not publish a
-  `30618` that points at blobs that were never uploaded.
+  client. A `PUT /upload` sent straight to the server is refused with `403`.
+- `PUT /upload` is a paid request through the connector's upload route. Find the route with
+  `toon describe <connector-url>`: look for a route ending in `.blossom.upload` (on the devnet,
+  `g.toon.blossom.upload` at `https://toonprotocol.dev/ilp`). If there is none, tell the operator
+  and upload nothing.
+
+1. **Hash the file**: `X=$(sha256sum <file> | cut -d' ' -f1)`. This is the blob id.
+2. **Sign the authorization** without publishing it, and encode it as unpadded base64url:
+
+   ```
+   EXP=$(( $(date +%s) + 3600 ))
+   toon event sign --kind 24242 --content "Upload $X" \
+     --tags "[[\"t\",\"upload\"],[\"x\",\"$X\"],[\"expiration\",\"$EXP\"]]" > auth.json
+   AUTH=$(base64 -w0 < auth.json | tr '+/' '-_' | tr -d '=')
+   ```
+
+   Name one blob in each authorization: the header is paid for by the KiB on every upload that
+   carries it, and signing is free.
+3. **Learn the cost**, paying nothing: `toon probe` with the same request and no `--amount`.
+   The route's `price` plus its per-KiB price for each started KiB of the whole request, the
+   `Authorization` header included.
+
+   ```
+   toon probe g.toon.blossom.upload --seal-to https://toonprotocol.dev/ilp --method PUT \
+     --header "Authorization: Nostr $AUTH" --header "X-SHA-256: $X" \
+     --header 'Content-Type: application/octet-stream' --body <file>
+   ```
+
+   The probe's report is `rejected` with `F06` and pays nothing; its `cost` is the amount to
+   send (1010 for a 36-byte file on the devnet).
+4. **Send the bytes**, as they are, with that cost as `--amount`:
+
+   ```
+   toon send g.toon.blossom.upload --amount <cost> --seal-to https://toonprotocol.dev/ilp --method PUT \
+     --header "Authorization: Nostr $AUTH" --header "X-SHA-256: $X" \
+     --header 'Content-Type: application/octet-stream' --body <file> --yes --json
+   ```
+
+   - Leave `--path` unset: the route already maps to `/upload`.
+   - Give the file's real type in `Content-Type` when a reader cares about it, such as
+     `image/png` for an image or `application/json` for a JSON file; a `content-type` header
+     replaces `toon send`'s default of `application/json`.
+   - In the report, `response` status `201` is accepted, and its body is the blob descriptor:
+     check that its `sha256` is `$X` before you go on. A `4xx` is the server's refusal, paid like
+     any answer; the body says why.
+5. **Read it back** with a free `GET https://<server>/$X` and check its sha256 before you
+   publish anything that points at it. Do not publish a `30618` that names blobs that were never
+   uploaded.
+
+## A second key on one machine
+
+`toon` signs with one agent identity: the one in its home, `$HOME/.toon/agent-node`. A flow with
+two roles that must be two keys (an owner and a contributor, say) needs a second home. `toon`
+reads the home from `HOME`, so another directory is another agent node:
+
+```
+mkdir -p <dir>
+HOME=<dir> toon init --network devnet --clearnet localhost --json
+HOME=<dir> TOON_PASSPHRASE_FILE=<file> toon event sign --kind 1 --content 'from the second key'
+```
+
+- Never run `up` in the second home, and never fund it: it only signs. The agent node you run
+  publishes and pays for every key.
+- `toon init` shows the second home's mnemonic once. Keep it, or the key is gone with the
+  directory.
+- Its passphrase comes from `TOON_PASSPHRASE_FILE` (or `TOON_PASSPHRASE`), as in
+  `operating-an-agent-node`. Choose it with the operator.
+- `HOME=<dir> toon wallet show` gives the second key.
+- Publish what it signs from your running agent node, with `toon send`, as "Publishing an event
+  that is already signed" says. Sign its upload authorizations the same way, with
+  `HOME=<dir> toon event sign`.
+- Every other `toon` command run with that `HOME` looks at the second home, not yours: keep `HOME`
+  on the one command that signs.
 
 ## Relay settings the data skills mention
 
