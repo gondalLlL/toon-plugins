@@ -321,8 +321,10 @@ upload itself is a paid request through the connector, carried by `toon send`.
    - Give the file's real type in `Content-Type` when a reader cares about it, such as
      `image/png` for an image or `application/json` for a JSON file; a `content-type` header
      replaces `toon send`'s default of `application/json`.
-   - In the report, `response` status `201` is accepted, and its body is the blob descriptor:
-     check that its `sha256` is `$X` before you go on. A `4xx` is the server's refusal, paid like
+   - In the report, `response` status `201` (the server did not hold the bytes) or `200` (it
+     already held them) is accepted, and its body is the blob descriptor: check that its `sha256`
+     is `$X` before you go on. Either answer records your upload, held for the key that signed the
+     authorization, and extends it if you held it already: a `200` is how you renew. A `4xx` is the server's refusal, paid like
      any answer; the body says why.
 5. **Read it back** with a free `GET https://<server>/$X` and check its sha256 before you
    publish anything that points at it. Do not publish a `30618` that names blobs that were never

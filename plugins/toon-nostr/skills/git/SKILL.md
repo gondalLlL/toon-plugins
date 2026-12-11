@@ -217,14 +217,26 @@ to the pull request's `c`. Never take the fork's refs as the repository's.
 
 An issue is resolved when the change is in the repository, not when it is approved. In order:
 
-1. Merge the pull request's commits locally, then push them to the repository as section 2 says.
+1. Fetch the pull request's commits into your clone and merge them with `git merge --no-ff`
+   (`references/recipes.md`, "Fetch a pull request into your clone, and merge it"), then push as
+   section 2 says.
 2. Publish a `1631` on the pull request: `e` `root` names the `1618`, with `merge-commit` and an
-   `r` tag for the merge commit (or `applied-as-commits` when you applied the commits as they
-   are). Publish it only after the push.
+   `r` tag for the merge commit. Publish it only after the push.
 3. Publish a `1631` on the issue: `e` `root` names the `1621`, with `a`, `p` and the
    repository's `euc` as `r`, and the pull request's id in the content.
 
 Closing an issue without the change is a `1632`.
+
+**Merge with `--no-ff`.** A fast-forward makes no merge commit: the pull request's own commits
+become the branch's tip. NIP-34 names `merge-commit` for a merge and `applied-as-commits` for
+applied patches, and does not say which a fast-forward is. That is an open question: do not settle
+it. A merge commit gives `merge-commit` something to name. As a reader, accept either tag.
+
+**Take over the objects you merge.** A blob stays on a Blossom server while some upload of it is
+paid for, and each upload is held for the key that signed its authorization. The objects the
+contributor uploaded expire when the contributor stops paying. When you push the merge, upload
+every object it brought in under your own key, even where `HEAD` says the server holds it
+already; then your payment keeps your branch readable.
 
 ## Expiry and retention
 

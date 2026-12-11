@@ -112,3 +112,33 @@ It looks a blob id up in the `blossom` tags only, and tries one server. When an 
 tag there, look in the `blossom-index`, then an `arweave` tag, and try the next server on any
 failure, as the guide's [3. Fetch and clone](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md#3-fetch-and-clone)
 says.
+
+## Fetch a pull request into your clone, and merge it
+
+A maintainer merging a pull request from a fork brings its commits into the clone it already
+has, with the same checks as a clone. Query the fork's state (the `30618` signed by the fork's
+owner, with the same `d`; `SKILL.md` section 4, "Reviewing a pull request from a fork") into
+`fork-state.json`, and take the tip from the pull request's `c` tag. Run this inside your clone,
+with `get` defined as in "Fetch and clone" above:
+
+```
+state=$PWD/../fork-state.json; tip=<the pull request's c>; server=<a Blossom server>
+todo=($tip)
+while [ ${#todo[@]} -gt 0 ]; do
+  oid=${todo[0]}; todo=("${todo[@]:1}")
+  git cat-file -e "$oid" 2>/dev/null && continue   # already yours: not fetched again
+  get "$oid" || exit 1
+  case $(git cat-file -t "$oid") in
+    commit) todo+=($(git cat-file -p "$oid" | sed -n '/^$/q; s/^tree //p; s/^parent //p')) ;;
+    tree)   todo+=($(git ls-tree "$oid" | awk '$1 != "160000" { print $3 }')) ;;
+  esac
+done
+git update-ref refs/pull/<pull request id> "$tip" && git fsck --strict
+git log --oneline main.."$tip"            # review exactly these commits
+git merge --no-ff -m "Merge pull request <pull request id>" "$tip"
+```
+
+Only the fork's objects that your clone lacks are fetched. `--no-ff` always makes a merge commit,
+so the status names it in `merge-commit` (`SKILL.md` section 4, "Resolving an issue with a pull
+request"). Then push as section 2 says, uploading every object the merge brought in under your
+own key, including those the contributor already uploaded.
