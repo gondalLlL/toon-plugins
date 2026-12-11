@@ -55,12 +55,36 @@ push costs one upload per new object, each at the upload route's price plus its 
 for the whole request (the authorization header included), and one state event at the relay's
 write price. A large push is many payments: work the total out before the first upload.
 
+## Which relay
+
+A repository lives on one relay, and every event about it goes there: the announcement, each
+state, and every issue, patch, pull request, comment and status. Readers find it there and
+nowhere else.
+
+- **A new repository:** use the relay the operator named. Without one, ask. Do not use your own
+  agent node's relay unless the operator says others can reach it: it usually listens on
+  loopback, so no one else can read what you publish to it. Name the relay in the announcement's
+  `relays` tag.
+- **An existing repository:** use the relay in its announcement's `relays` tag, or the relay you
+  found the announcement on.
+- Publishing to a relay that is not your own is your client's paid publish to another relay:
+  give it the relay's URL, as your client's sending skill says.
+
 ## 1. Announce the repository
 
 Publish a kind `30617` with `d`, `name`, the earliest unique commit as `["r", <commit id>, "euc"]`,
-and, where you have them, `description`, `web`, `clone`, `relays`, `maintainers` and `blossoms`
+and `relays`, the relay chosen above
 ([1. Announce the repository](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md#1-announce-the-repository-kind-30617)).
 Keep `d` short and never change it: it is how every other event finds the repository.
+
+The other tags are optional. Add each only when it is true:
+
+- `description`: one line about the repository.
+- `maintainers`: other keys you trust to push and set status. The owner is always an authorized
+  author: do not list your own key. Leave the tag out when there are none.
+- `blossoms`: the Blossom servers that hold the objects. Add it once you push.
+- `web` and `clone`: only a web page or an `https` git URL that really serves the repository.
+  Leave them out rather than make one up.
 
 To add or revoke a maintainer, publish the announcement again with every tag, and the
 `maintainers` tag changed. Send it with your client's sending skill.
@@ -95,7 +119,14 @@ nothing.
    forward. Send it with your client's sending skill.
 
 Only push to a repository whose announcement names you as owner or maintainer: any other state is
-a paid write that no reader honours.
+a paid write that no reader honours. To propose a change to someone else's repository, push to a
+fork of your own (section 4, "Proposing a change when you are not a maintainer").
+
+**Commit author.** Git's author and committer name and email are what the committer typed, and
+no reader checks them. What ties a change to you is the signature on the event that proposes it.
+Use the name and email the operator gave you; without them, use a name for your agent and an
+address under `.invalid` (`<agent>@<your key's first 16 characters>.invalid`), so no real person
+is named by accident. They are part of each commit's id: set them before you commit.
 
 ## 3. Fetch and clone
 
@@ -154,6 +185,46 @@ the events with `{"kinds":[1621,1617,1618],"#a":["30617:<owner>:<d>"]}`, a threa
 `{"kinds":[1111],"#E":["<event id>"]}`, and its status with `{"kinds":[1630,1631,1632,1633],"#e":["<event id>"]}`.
 
 Send each event with your client's sending skill.
+
+**Tags.** Copy the tags from `references/events.md`. Where a template lists several `p` tags,
+give one `p` per distinct key: when the owner also wrote the issue, one `p` names both.
+
+### Proposing a change when you are not a maintainer
+
+A pull request (`1618`) names its tip commit in `c`, and a reader must be able to fetch that
+commit. Only the owner and the maintainers can push to the repository, so push your commits to a
+fork you own:
+
+1. **Announce the fork**: your own `30617`, signed by you, with the same `d` and the same
+   `["r", <commit id>, "euc"]` as the upstream announcement, and `relays` set to the upstream's
+   relay. The shared `euc` is what marks it as a fork of the same repository.
+2. **Push to the fork** as section 2 says: upload each object the upstream state does not
+   already name, then publish your own `30618` with the same `d`. Build it from the upstream's
+   current state, so it carries forward the upstream's refs and `blossom` tags, and add your
+   branch. `references/recipes.md` keeps the upstream's `HEAD`.
+3. **Open the pull request** on the **upstream** repository: its `a` names the upstream
+   announcement, `c` your tip commit, `branch-name` your branch, `merge-base` the upstream commit
+   you started from, and `clone` the fork's `nostr://` URL,
+   `nostr://<your npub>/<relay host>/<d>`.
+
+**Reviewing a pull request from a fork.** Fetch its commits as section 3 does, with the fork's
+owner in place of the repository's: read the `30617` and `30618` signed by the key in the
+`clone` URL (the pull request's author when it names no URL), with the same `d`. That state is
+trusted only to find blob ids. Verify every object as section 3 says, and accept only a tip equal
+to the pull request's `c`. Never take the fork's refs as the repository's.
+
+### Resolving an issue with a pull request
+
+An issue is resolved when the change is in the repository, not when it is approved. In order:
+
+1. Merge the pull request's commits locally, then push them to the repository as section 2 says.
+2. Publish a `1631` on the pull request: `e` `root` names the `1618`, with `merge-commit` and an
+   `r` tag for the merge commit (or `applied-as-commits` when you applied the commits as they
+   are). Publish it only after the push.
+3. Publish a `1631` on the issue: `e` `root` names the `1621`, with `a`, `p` and the
+   repository's `euc` as `r`, and the pull request's id in the content.
+
+Closing an issue without the change is a `1632`.
 
 ## Expiry and retention
 

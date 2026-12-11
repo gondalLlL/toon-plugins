@@ -42,7 +42,7 @@ to read a result as one document, and branch on `error.code`, not on the message
 | Subscribe to another relay | `toon relay subscribe <ws-url> --filter <json> --amount <n> --yes` |
 | Find a relay's price | `toon relay describe <ws-url>` |
 | Read the spending limit | `toon limit show` |
-| Your key | `toon wallet show` (the agent identity) |
+| Your key | `toon wallet show` (the agent identity; it opens the keystore, so it needs the passphrase) |
 | Send a private message | `toon message send <pubkey>... --content <text>` |
 | List private messages | `toon message list` |
 | Write a NIP draft from the template | `toon nip new <title>` |
@@ -107,11 +107,30 @@ event from `toon event sign`, an event another of your keys signed, or one a ser
    ```
 
 - It needs a peering that reaches the connector, as `toon event publish --relay` does.
+- `toon describe` may show a route's `requiredTransport` (`btp` on the devnet's `g.toon.relay`).
+  That is the carriage a client must use to reach the route directly. `toon send` sends from your
+  own connector over its peering, so you do not choose a carriage: the sends above worked with
+  the field set.
 - The report's `response` has the relay's own answer: status `200` with `eventId` is stored, and
   the relay also answers `200` when it already held the event. `422` means the id or signature
   does not verify. Any answer from the relay is paid for.
 - Check that the id in the answer is the id of the event you signed. Sending the same file
   again publishes the same event, never a new one.
+
+## Checking an event's id
+
+An event's id is the sha256 of `[0, pubkey, created_at, kind, tags, content]` written as compact
+JSON (NIP-01). Check it before you hand an event to anything that checks it too, and after you
+copy one out of a relay's answer or a file: a changed byte gives another id.
+
+```
+jq -c '[0,.pubkey,.created_at,.kind,.tags,.content]' event.json | tr -d '\n' | sha256sum | cut -d' ' -f1
+jq -r .id event.json
+```
+
+The two lines print the same id when the event is unchanged. `jq -c` writes line breaks, quotes
+and backslashes inside strings as escapes, as NIP-01 does, so `tr` removes only the newline `jq`
+adds at the end.
 
 ## When a write is rejected
 
@@ -313,26 +332,40 @@ upload itself is a paid request through the connector, carried by `toon send`.
 
 `toon` signs with one agent identity: the one in its home, `$HOME/.toon/agent-node`. A flow with
 two roles that must be two keys (an owner and a contributor, say) needs a second home. `toon`
-reads the home from `HOME`, so another directory is another agent node:
+reads the home from `HOME`, so another directory is another agent node.
+
+Keep the directory, the passphrase file and the mnemonic outside every git repository you work
+in, so that no commit or upload ever carries them.
 
 ```
-mkdir -p <dir>
-HOME=<dir> toon init --network devnet --clearnet localhost --json
-HOME=<dir> TOON_PASSPHRASE_FILE=<file> toon event sign --kind 1 --content 'from the second key'
+D=<dir>
+mkdir -p "$D" && chmod 700 "$D"
+( umask 077; head -c 32 /dev/urandom | base64 > "$D/passphrase" )
+( umask 077; HOME="$D" TOON_PASSPHRASE_FILE="$D/passphrase" \
+    toon init --network devnet --clearnet localhost --json > "$D/init.secret.json" )
+HOME="$D" TOON_PASSPHRASE_FILE="$D/passphrase" toon wallet show
+HOME="$D" TOON_PASSPHRASE_FILE="$D/passphrase" toon event sign --kind 1 --content 'from the second key'
 ```
 
-- Never run `up` in the second home, and never fund it: it only signs. The agent node you run
-  publishes and pays for every key.
-- `toon init` shows the second home's mnemonic once. Keep it, or the key is gone with the
-  directory.
-- Its passphrase comes from `TOON_PASSPHRASE_FILE` (or `TOON_PASSPHRASE`), as in
-  `operating-an-agent-node`. Choose it with the operator.
-- `HOME=<dir> toon wallet show` gives the second key.
-- Publish what it signs from your running agent node, with `toon send`, as "Publishing an event
-  that is already signed" says. Sign its upload authorizations the same way, with
-  `HOME=<dir> toon event sign`.
+- Write the passphrase file before `toon init`: `init` reads it to seal the keystore. Without the
+  operator's choice of passphrase, a random one in a file only you can read (mode `600`, as above)
+  is right.
+- `toon init` prints the mnemonic once, in its output. Keep that output in a mode `600` file, as
+  above, and tell the operator where it is: with the directory gone, the mnemonic is the only way
+  back to the key. Never paste it into a log, a commit or a message.
+- Every command in the second home that opens the keystore needs both variables, `toon wallet
+  show` included. Its key is `wallet.agent_identity` in `toon wallet show --json`.
+- Never run `up` in the second home, and never fund it: it only signs. `toon init` lists what the
+  new home's addresses would need before `up` (`needs`: some ETH and USDC on the devnet). Ignore that list
+  for a home that only signs.
+- The agent node you run publishes and pays for every key: publish what the second key signs with
+  `toon send`, as "Publishing an event that is already signed" says. Sign its upload
+  authorizations the same way, with the second home's `toon event sign`.
 - Every other `toon` command run with that `HOME` looks at the second home, not yours: keep `HOME`
-  on the one command that signs.
+  on the commands that sign or show the second key.
+- Your node's spending limit and its packet history cover every key it pays for. When several
+  agents share one node, each keeps its own count of what it sent: `toon limit show` gives only
+  the total.
 
 ## Relay settings the data skills mention
 

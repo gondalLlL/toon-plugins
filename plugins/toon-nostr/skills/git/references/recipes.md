@@ -51,7 +51,8 @@ and the `X-SHA-256` header. Save the lines as `map.txt`.
 ## Push: the new state
 
 Once every upload has succeeded, this builds the unsigned kind `30618` in `new-state.json`. It
-sets the branch's tip, keeps every other ref, adds a `blossom` tag for each line of `map.txt`,
+sets the branch's tip, keeps every other ref and the current `HEAD` (a first push sets `HEAD` to
+the branch pushed; pushing a feature branch never moves it), adds a `blossom` tag for each line of `map.txt`,
 and carries forward every earlier `blossom`, `arweave` and `blossom-index` tag, as the guide's
 [2.4](https://github.com/toon-protocol/relay/blob/main/docs/apps/git.md#24-publish-the-state-kind-30618)
 says. Dropping one silently hides an object from every reader:
@@ -63,7 +64,7 @@ jq -n --slurpfile cur state.json --rawfile map map.txt --arg d "$d" --arg branch
   | {kind: 30618, content: "", tags: (
       [["d", $d], [$branch, $tip]]
       + [$old[] | select((.[0] | startswith("refs/")) and .[0] != $branch)]
-      + [["HEAD", ("ref: " + $branch)]]
+      + ([$old[] | select(.[0] == "HEAD")] | if length > 0 then .[0:1] else [["HEAD", ("ref: " + $branch)]] end)
       + ([$old[] | select(.[0] == "blossom")]
          + ($map | split("\n") | map(select(. != "") | split(" ") | ["blossom", .[0], .[1]]))
          | unique_by(.[1]))
