@@ -29,6 +29,25 @@ test('a staging failure still removes the token file the cat may have written', 
   ]);
 });
 
+test('a staging exec that throws still removes the token file it may have written', async () => {
+  const commands: string[] = [];
+  const sandbox = {
+    exec: async (command: string) => {
+      commands.push(command);
+      if (command.includes('cat >')) throw new Error('exec blew up');
+      return { exitCode: 0, stdout: '', stderr: '' };
+    },
+  };
+  let used = false;
+  const error = await withStagedPushToken(sandbox, 'secret', async () => {
+    used = true;
+    return null;
+  });
+  assert.match(error!, /failed to stage.*exec blew up/);
+  assert.equal(used, false);
+  assert.deepEqual(commands, [`umask 077 && cat > ${PUSH_TOKEN_PATH}`, `rm -f ${PUSH_TOKEN_PATH}`]);
+});
+
 test('the token file is removed after a successful push', async () => {
   const sandbox = fakeSandbox(() => false);
   const error = await withStagedPushToken(sandbox, 'secret', async () => null);

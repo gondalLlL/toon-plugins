@@ -30,14 +30,33 @@ export async function withStagedPushToken(
   use: () => Promise<string | null>
 ): Promise<string | null> {
   const remove = async (): Promise<string | null> => {
-    const removed = await sandbox.exec(`rm -f ${PUSH_TOKEN_PATH}`);
-    return removed.exitCode === 0
-      ? null
-      : `could not remove the staged push credential from the sandbox (exit ${removed.exitCode}); ` +
-          'it may still be readable there';
+    try {
+      const removed = await sandbox.exec(`rm -f ${PUSH_TOKEN_PATH}`);
+      return removed.exitCode === 0
+        ? null
+        : `could not remove the staged push credential from the sandbox (exit ${removed.exitCode}); ` +
+            'it may still be readable there';
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return (
+        `could not remove the staged push credential from the sandbox (${message}); ` +
+        'it may still be readable there'
+      );
+    }
   };
 
-  const stage = await sandbox.exec(`umask 077 && cat > ${PUSH_TOKEN_PATH}`, { stdin: token });
+  let stage: { exitCode: number };
+  try {
+    stage = await sandbox.exec(`umask 077 && cat > ${PUSH_TOKEN_PATH}`, { stdin: token });
+  } catch (err) {
+    // The exec itself blew up, but the cat may already have written the
+    // token before it did: removal is still attempted, exactly as on a
+    // non-zero staging exit.
+    const cleanup = await remove();
+    const message = err instanceof Error ? err.message : String(err);
+    const failed = `failed to stage the push credential (${message})`;
+    return cleanup === null ? failed : `${failed}; ${cleanup}`;
+  }
   if (stage.exitCode !== 0) {
     const cleanup = await remove();
     const failed = `failed to stage the push credential (exit ${stage.exitCode})`;
